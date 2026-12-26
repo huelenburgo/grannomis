@@ -69,7 +69,10 @@ let up=null,last=0,neutral=[0,0,1],src='none',finger=null,keys={},tilt=[0,0],ang
 function onOri(e){if(e.beta==null||e.gamma==null)return;
   const b=e.beta*RAD,c=e.gamma*RAD;
   got([-Math.cos(b)*Math.sin(c),Math.sin(b),Math.cos(b)*Math.cos(c)],'ori')}
-function onMot(e){const a=e.accelerationIncludingGravity;if(src==='ori'||!a||a.x==null)return;
+// Con la tablet quieta Chrome deja de mandar deviceorientation, pero no devicemotion: ese es el pulso del sensor
+let pulse=false;
+function onMot(e){const a=e.accelerationIncludingGravity;if(!a||a.x==null)return;
+  pulse=true;last=performance.now();if(src==='ori')return;
   const m=Math.hypot(a.x,a.y,a.z);if(m<3)return;
   const s=/iPad|iPhone|Macintosh/.test(navigator.userAgent)?-1:1,k=.2,p=up||[0,0,1];
   got([a.x,a.y,a.z].map((v,i)=>p[i]*(1-k)+s*v/m*k),'mot')}
@@ -145,7 +148,7 @@ function draw(){g.fillStyle='#19b3a8';g.fillRect(0,0,W,H);
 let prev=0;
 function frame(now){const dt=Math.min(.05,(now-prev)/1000||0);prev=now;tilt=readTilt();
   if(phase==='play'){
-    if(src!=='none'&&src!=='finger'&&now-last>1500)pause('Se perdió la señal','El sensor dejó de responder. Toca continuar para retomarlo.');
+    if(pulse&&src!=='finger'&&now-last>3000)pause('El sensor de inclinación no responde','No es un problema de internet. Toca Continuar para retomar la partida.');
     else{time+=dt;clock();for(let i=0;i<4&&phase==='play';i++)step(dt/4)}}
   toks.forEach(t=>t.shake=Math.max(0,t.shake-dt));draw();requestAnimationFrame(frame)}
 
