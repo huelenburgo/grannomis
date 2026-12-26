@@ -10,57 +10,40 @@
 :root{color-scheme:light;--deep:#083f43;--mid:#0f8f8c;--board:#19b3a8;--paper:#fff8e7;--ink:#0a2e31;--hot:#ff5a3c}
 *{box-sizing:border-box;min-width:0}
 html,body{height:100%}
-body{margin:0;background:var(--deep);color:var(--paper);font:16px/1.45 Lexend,system-ui,sans-serif;display:grid;grid-template-rows:auto minmax(0,1fr) auto;overflow:hidden;user-select:none;-webkit-user-select:none}
-header,footer{display:flex;align-items:center;gap:10px 16px;padding:10px 16px;flex-wrap:wrap}
-header{justify-content:space-between}
+body{margin:0;background:var(--deep);color:var(--paper);font:16px/1.45 Lexend,system-ui,sans-serif;display:grid;grid-template-rows:auto minmax(0,1fr);overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none}
+header{display:flex;align-items:center;gap:10px 16px;padding:10px 16px;flex-wrap:wrap;justify-content:space-between}
 h1{font-size:18px;margin:0;font-weight:600}
 #slots{display:flex;gap:6px}
 #slots i{width:42px;height:42px;border-radius:50%;border:2px dashed #ffffff66;display:grid;place-items:center;font:700 17px Lexend,sans-serif}
 #slots i.on{background:var(--paper);color:var(--ink);border:0}
 #time{font-size:22px;font-weight:700;font-variant-numeric:tabular-nums;min-width:4.2em;text-align:right}
-main{position:relative;margin:0 16px;border-radius:22px;overflow:hidden;background:var(--board)}
+main{position:relative;margin:0 16px 16px;border-radius:22px;overflow:hidden;background:var(--board)}
 canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;display:block}
-fieldset{border:0;margin:0;padding:0;display:flex;align-items:center;gap:8px}
-legend{float:left;font-size:14px;padding:0}
-.seg{display:flex;background:#052c2f;border-radius:12px;padding:3px}
 button{font:600 15px Lexend,sans-serif;min-height:44px;padding:0 14px;border:0;border-radius:10px;background:#14676a;color:var(--paper);cursor:pointer}
-.seg button{background:none;min-height:40px}
-.seg button[aria-pressed=true]{background:var(--paper);color:var(--ink)}
-footer a{color:var(--paper);min-height:44px;padding:0 10px;display:grid;place-items:center}
 a:focus-visible,button:focus-visible{outline:3px solid #fff;outline-offset:2px}
 button.go{background:var(--hot);color:#2b0700;font-size:19px;min-height:56px;padding:0 28px;border-radius:14px}
-.end{margin-left:auto;display:flex;gap:8px}
-#over{position:absolute;inset:0;display:grid;place-items:center;overflow:auto;padding:16px;background:#083f43d9}
+#over{touch-action:pan-y;position:absolute;inset:0;display:grid;place-items:center;overflow:auto;padding:16px;background:#083f43d9}
 #over[hidden]{display:none}
 #card{background:var(--paper);color:var(--ink);border-radius:20px;padding:clamp(18px,3vw,30px);width:min(100%,560px)}
 #card h2{margin:0 0 8px;font-size:clamp(24px,4vw,34px);line-height:1.1}
 #card p{margin:0 0 14px}
-#card .row{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
+#card a{color:var(--ink);min-height:44px;padding:0 10px;display:grid;place-items:center}
+#card .row{align-items:center;display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
 #card .row button:not(.go){background:#d9ebe4;color:var(--ink)}
 #card .row button[aria-pressed=true]:not(.go){background:var(--mid);color:#fff;background:#0a6e6c}
-#count{font-size:72px;font-weight:700;line-height:1}
-table{width:100%;border-collapse:collapse;font-size:15px}
-th{text-align:left;font-weight:400;font-size:13px}td,th{padding:5px 8px 5px 0;border-bottom:1px solid #0a2e3126}
-@media(max-width:760px){h1,legend{display:none}#slots{gap:4px}#slots i{width:34px;height:34px;font-size:15px}button{padding:0 11px;font-size:14px}.end{margin-left:0}footer{gap:8px}}
+@media(max-width:760px){h1{display:none}#slots{gap:4px}#slots i{width:34px;height:34px;font-size:15px}}
 </style></head><body>
 <header><h1>Ordena de menor a mayor</h1><div id="slots" aria-live="polite"></div><div id="time">0,0 s</div></header>
 <main><canvas id="c" aria-label="Tablero con una bola y seis fichas numeradas"></canvas>
 <div id="over"><div id="card"></div></div></main>
-<footer>
-<fieldset><legend>Control</legend><div class="seg" id="mode"><button data-v="roll">Rueda</button><button data-v="direct">Directo</button></div></fieldset>
-<fieldset><legend>Sensibilidad</legend><div class="seg" id="sens"><button data-v="0">Baja</button><button data-v="1">Media</button><button data-v="2">Alta</button></div></fieldset>
-<div class="end"><a href="../">Inicio</a><button id="cal">Fijar posición</button><button id="new">Otra ronda</button><button id="full">Pantalla completa</button></div>
-</footer>
 <script>
 const $=id=>document.getElementById(id), cv=$('c'), g=cv.getContext('2d');
 const RAD=Math.PI/180, N=6;
-const NAMES={roll:'Rueda',direct:'Directo'}, LEVELS=['Baja','Media','Alta'];
-// Ajustes del control: aceleración (Rueda) y velocidad a 20° (Directo), en "tableros" por segundo
-const ACCEL=[3.5,6,10], SPEED=[.9,1.5,2.4], DEAD=1.5*RAD, MAXT=25*RAD;
-const KEY='inclinacion-v1';
-let cfg={mode:'roll',sens:1}, log=[];
-try{const s=JSON.parse(localStorage.getItem(KEY));if(s){cfg=s.cfg;log=s.log}}catch{}
-const save=()=>{try{localStorage.setItem(KEY,JSON.stringify({cfg,log}))}catch{}};
+// Velocidad: aceleración de la bola, en "tableros" por segundo al cuadrado
+const SPEEDS=['Baja','Media','Alta'], ACCEL=[3.5,6,10], DEAD=1.5*RAD, MAXT=25*RAD;
+const KEY='ordenar-inclinando-velocidad';
+let speed=2;
+try{const v=localStorage.getItem(KEY);if(v in ACCEL)speed=+v}catch{}
 
 let W=0,H=0,U=1,phase='start',ball={x:0,y:0,vx:0,vy:0},toks=[],order=[],next=0,time=0,bad=0;
 let up=null,last=0,neutral=[0,0,1],src='none',finger=null,keys={},tilt=[0,0],angle0=0;
@@ -69,11 +52,14 @@ let up=null,last=0,neutral=[0,0,1],src='none',finger=null,keys={},tilt=[0,0],ang
 function onOri(e){if(e.beta==null||e.gamma==null)return;
   const b=e.beta*RAD,c=e.gamma*RAD;
   got([-Math.cos(b)*Math.sin(c),Math.sin(b),Math.cos(b)*Math.cos(c)],'ori')}
-function onMot(e){const a=e.accelerationIncludingGravity;if(src==='ori'||!a||a.x==null)return;
+// Con la tablet quieta Chrome deja de mandar deviceorientation, pero no devicemotion: ese es el pulso del sensor
+let pulse=false;
+function onMot(e){const a=e.accelerationIncludingGravity;if(!a||a.x==null)return;
+  pulse=true;last=performance.now();if(src==='ori')return;
   const m=Math.hypot(a.x,a.y,a.z);if(m<3)return;
   const s=/iPad|iPhone|Macintosh/.test(navigator.userAgent)?-1:1,k=.2,p=up||[0,0,1];
   got([a.x,a.y,a.z].map((v,i)=>p[i]*(1-k)+s*v/m*k),'mot')}
-function got(v,s){up=v;src=s;last=performance.now();if(phase==='nosensor')calibrate()}
+function got(v,s){up=v;src=s;last=performance.now()}
 const scrAngle=()=>(screen.orientation?.angle??window.orientation??0)*RAD;
 function toScreen(v){const t=scrAngle(),c=Math.cos(t),s=Math.sin(t);return[v[0]*c-v[1]*s,v[0]*s+v[1]*c,v[2]]}
 function readTilt(){ // [derecha, abajo] en radianes, respecto de la posición fijada
@@ -101,8 +87,9 @@ function round(){const s=new Set;while(s.size<N)s.add(1+Math.floor(Math.random()
   const nums=[...s];order=[...nums].sort((a,b)=>a-b);
   toks=place().map((p,i)=>({...p,n:nums[i],done:false,shake:0}));next=0;time=0;bad=0;center();slots();clock()}
 function size(){const r=cv.getBoundingClientRect(),d=Math.min(devicePixelRatio||1,2);if(!r.width)return;
-  W=r.width;H=r.height;U=Math.sqrt(W*H);cv.width=W*d;cv.height=H*d;g.setTransform(d,0,0,d,0,0);
-  if(toks.length){const p=place();toks.forEach((t,i)=>Object.assign(t,p[i]));center()}else round()}
+  const ow=W,oh=H;W=r.width;H=r.height;U=Math.sqrt(W*H);cv.width=W*d;cv.height=H*d;g.setTransform(d,0,0,d,0,0);
+  if(time>0)for(const o of[...toks,ball]){o.x*=W/ow;o.y*=H/oh}
+  else if(toks.length){const p=place();toks.forEach((t,i)=>Object.assign(t,p[i]));center()}else round()}
 const slots=()=>$('slots').innerHTML=order.map((n,i)=>i<next?`<i class="on">${n}</i>`:'<i></i>').join('');
 const fmt=s=>s.toFixed(1).replace('.',',')+' s', clock=()=>$('time').textContent=fmt(time);
 
@@ -111,12 +98,10 @@ let ac;function beep(f,d,type='triangle',v=.16){if(!ac)return;const o=ac.createO
   o.type=type;o.frequency.value=f;a.gain.setValueAtTime(v,t);a.gain.exponentialRampToValueAtTime(.001,t+d);o.connect(a).connect(ac.destination);o.start(t);o.stop(t+d)}
 
 function step(dt){const[tx,ty]=tilt;
-  if(cfg.mode==='roll'){const k=ACCEL[cfg.sens]*U,f=Math.exp(-.9*dt);
-    ball.vx=(ball.vx+Math.sin(tx)*k*dt)*f;ball.vy=(ball.vy+Math.sin(ty)*k*dt)*f}
-  else{const k=SPEED[cfg.sens]*U/(20*RAD),e=1-Math.exp(-dt/.08);
-    ball.vx+=(tx*k-ball.vx)*e;ball.vy+=(ty*k-ball.vy)*e}
+  const k=ACCEL[speed]*U,f=Math.exp(-.9*dt);
+  ball.vx=(ball.vx+Math.sin(tx)*k*dt)*f;ball.vy=(ball.vy+Math.sin(ty)*k*dt)*f;
   ball.x+=ball.vx*dt;ball.y+=ball.vy*dt;
-  const r=rb(),b=cfg.mode==='roll'?.45:0;
+  const r=rb(),b=.45;
   if(ball.x<r){ball.x=r;ball.vx=Math.abs(ball.vx)*b}if(ball.x>W-r){ball.x=W-r;ball.vx=-Math.abs(ball.vx)*b}
   if(ball.y<r){ball.y=r;ball.vy=Math.abs(ball.vy)*b}if(ball.y>H-r){ball.y=H-r;ball.vy=-Math.abs(ball.vy)*b}
   for(const t of toks){if(t.done)continue;const dx=ball.x-t.x,dy=ball.y-t.y,d=Math.hypot(dx,dy)||1,m=r+rt();
@@ -145,57 +130,77 @@ function draw(){g.fillStyle='#19b3a8';g.fillRect(0,0,W,H);
 let prev=0;
 function frame(now){const dt=Math.min(.05,(now-prev)/1000||0);prev=now;tilt=readTilt();
   if(phase==='play'){
-    if(src!=='none'&&src!=='finger'&&now-last>1500)pause('Se perdió la señal','El sensor dejó de responder. Toca continuar para retomarlo.');
+    if(pulse&&src!=='finger'&&now-last>3000)pause('El sensor de inclinación no responde','No es un problema de internet. Toca Continuar para retomar la partida.');
     else{time+=dt;clock();for(let i=0;i<4&&phase==='play';i++)step(dt/4)}}
   toks.forEach(t=>t.shake=Math.max(0,t.shake-dt));draw();requestAnimationFrame(frame)}
 
+/* Pantalla completa: el navegador solo la permite después de un toque. Desde el ícono de inicio ya viene sin barras. */
+const app=matchMedia('(display-mode: fullscreen)').matches&&!document.fullscreenElement;
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+async function fill(){
+  if(app||document.fullscreenElement)return;
+  try{await document.documentElement.requestFullscreen({navigationUI:'hide'});await screen.orientation.lock('landscape')}catch{}
+  await wait(150)}
+document.addEventListener('fullscreenchange',()=>{if(!document.fullscreenElement&&!app)
+  pause('En pausa','El juego se juega en pantalla completa. Toca Continuar para volver.')});
+
 /* Pantallas */
-function card(html,acts){$('card').innerHTML=html;$('over').hidden=false;
-  for(const[id,f]of Object.entries(acts||{}))$(id).onclick=f}
+let show;
+function card(html,acts){show=()=>card(html,acts);$('card').innerHTML=html;$('over').hidden=false;
+  for(const[id,f]of Object.entries(acts))$(id).onclick=f}
 function start(){phase='start';card(`<h2>Inclina la tablet para rodar la bola</h2>
 <p>Toca las seis fichas de menor a mayor. Si tocas una fuera de orden, la bola rebota.</p>
-<p>Antes de empezar, bloquea la rotación automática de la tablet, en horizontal.</p>
-<div class="row"><button class="go" id="b1">Empezar</button></div>`,{b1:begin})}
-const wait=ms=>new Promise(r=>setTimeout(r,ms));
-let listening=false;
-async function begin(){
+<p>Sostén la tablet como te acomode y pulsa Empezar: en esa posición la bola queda quieta.</p>
+<p>Para cambiar la velocidad, golpea dos veces la pantalla con dos dedos.</p>
+<div class="row"><button class="go" id="b1">Empezar</button><a href="../">Volver a los juegos</a></div>`,{b1:begin})}
+let starting=false;
+// Se escucha desde el principio, para conocer la posición al pulsar Empezar, y de nuevo tras el permiso, por si antes no llegaba nada
+function listen(){removeEventListener('deviceorientation',onOri);removeEventListener('devicemotion',onMot);addEventListener('deviceorientation',onOri);addEventListener('devicemotion',onMot)}
+// Inicia una ronda. La posición de la tablet en este instante pasa a ser la neutra.
+async function begin(){if(starting)return;starting=true;
+  let held=up;src=up?src:'none';
+  let ask;try{ask=window.DeviceMotionEvent?.requestPermission?.()}catch{}
+  const full=fill();
   try{ac??=new AudioContext;ac.resume()}catch{}
   awake();
-  let ask;try{ask=window.DeviceMotionEvent?.requestPermission?.()}catch{}
   try{await ask}catch{}
-  if(!listening){listening=true;addEventListener('deviceorientation',onOri);addEventListener('devicemotion',onMot)}
-  const t0=performance.now();while(!up&&performance.now()-t0<1500)await wait(60);
-  if(up)calibrate();else noSensor()}
+  listen();
+  const t0=performance.now();while(!up&&performance.now()-t0<1500)await wait(30);
+  held??=up;await Promise.race([full,wait(1500)]);
+  starting=false;
+  if(!held)return noSensor();
+  neutral=held;if(next>=N)round();play()}
 function noSensor(){phase='nosensor';card(`<h2>Aquí no llega la inclinación</h2>
 <p>Abre esta página en Chrome, en una tablet o un teléfono. Si ya estás ahí, revisa que los sensores de movimiento estén permitidos en Chrome: Configuración, Configuración de sitios, Sensores de movimiento.</p>
 <p>Mientras tanto puedes mover la bola arrastrando el dedo sobre el tablero, o con las flechas del teclado.</p>
-<div class="row"><button class="go" id="b1">Reintentar</button><button id="b2">Jugar con el dedo</button></div>`,{b1:begin,b2:()=>{src='finger';play()}})}
-let calId=0;
-async function calibrate(then=play){if(!up||src==='finger')return then();
-  phase='calib';const id=++calId;
-  card('<h2>Sostén la tablet como te acomode</h2><p>Esa será la posición en que la bola queda quieta.</p><div id="count">3</div>');
-  let a=[0,0,0];
-  for(let i=30;i>0;i--){await wait(80);if(id!==calId)return;const c=$('count');if(c)c.textContent=Math.ceil(i/10);if(i<=9)a=a.map((v,j)=>v+up[j])}
-  const m=Math.hypot(...a)||1;neutral=a.map(v=>v/m);then()}
-function play(){calId++;if(next>=N)round();angle0=scrAngle();ball.vx=ball.vy=0;$('over').hidden=true;last=performance.now();phase='play'}
-function pause(t,p){if(phase!=='play')return;phase='pause';card(`<h2>${t}</h2><p>${p}</p><div class="row"><button class="go" id="b1">Continuar</button></div>`,{b1:()=>src==='finger'?play():begin()})}
-function finish(){phase='done';beep(784,.5);log.push({m:cfg.mode,s:cfg.sens,t:time,b:bad,f:src==='finger',r:null});log=log.slice(-30);save();done()}
-function done(){const e=log[log.length-1],R=['Cómodo','Regular','Incómodo'];
-  card(`<h2>Ordenadas en ${fmt(e.t)}</h2><p>${e.b?`${e.b} ${e.b===1?'choque':'choques'} fuera de orden.`:'Sin choques fuera de orden.'} ¿Cómo se sintió el control?</p>
-<div class="row" id="rate" style="margin:0 0 16px">${R.map((x,i)=>`<button data-r="${i}" aria-pressed="${e.r===i}">${x}</button>`).join('')}</div>
-<table><tr><th>Control</th><th>Sensibilidad</th><th>Tiempo</th><th>Choques</th><th>Se sintió</th></tr>${log.slice(-4).reverse().map(l=>`<tr><td>${l.f?'Dedo':NAMES[l.m]}</td><td>${LEVELS[l.s]}</td><td>${fmt(l.t)}</td><td>${l.b}</td><td>${R[l.r]??'–'}</td></tr>`).join('')}</table>
-<div class="row"><button class="go" id="b1">Otra ronda</button></div>`,{b1:again});
-  document.querySelectorAll('#rate button').forEach(b=>b.onclick=()=>{e.r=+b.dataset.r;save();done()})}
-function again(){round();calibrate()}
+<div class="row"><button class="go" id="b1">Reintentar</button><button id="b2">Jugar con el dedo</button></div>`,{b1:begin,b2:async()=>{src='finger';await fill();play()}})}
+function play(){angle0=scrAngle();ball.vx=ball.vy=0;$('over').hidden=true;last=performance.now();phase='play'}
+async function resume(){await Promise.race([fill(),wait(1500)]);awake();play()}
+function pause(t,p){if(phase!=='play')return;phase='pause';card(`<h2>${t}</h2><p>${p}</p><div class="row"><button class="go" id="b1">Continuar</button><a href="../">Volver a los juegos</a></div>`,{b1:resume})}
+function finish(){phase='done';beep(784,.5);
+  card(`<h2>Ordenadas en ${fmt(time)}</h2><p>${bad?`${bad} ${bad===1?'choque':'choques'} fuera de orden.`:'Sin choques fuera de orden.'}</p>
+<div class="row"><button class="go" id="b1">Otra ronda</button><a href="../">Volver a los juegos</a></div>`,{b1:()=>{if(src==='finger'){round();fill().then(play)}else begin()}})}
 
-function pressed(){for(const k of['mode','sens'])$(k).querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(cfg[k])===b.dataset.v))}
-for(const k of['mode','sens'])$(k).onclick=e=>{const v=e.target.dataset?.v;if(!v)return;cfg[k]=k==='sens'?+v:v;pressed();save();
-  if(phase==='play'||phase==='pause')again()}; // cada intento se mide con un solo ajuste
-$('cal').onclick=()=>{if(phase==='play'||phase==='pause')calibrate()};
-$('new').onclick=()=>{if(phase==='start'||phase==='nosensor')return;again()};
-$('full').onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();
-  else{await document.documentElement.requestFullscreen();await screen.orientation.lock('landscape')}}catch{}};
-document.addEventListener('fullscreenchange',()=>$('full').textContent=document.fullscreenElement?'Salir de pantalla completa':'Pantalla completa');
+/* Ajuste de velocidad: dos golpes con dos dedos */
+function settings(){if(phase==='settings'||starting)return;
+  const from=phase,back=show;phase='settings';
+  card(`<h2>Velocidad de la bola</h2><div class="row" id="speed">${SPEEDS.map((n,i)=>`<button data-v="${i}" aria-pressed="${i===speed}">${n}</button>`).join('')}</div>
+<div class="row"><button class="go" id="b1">Listo</button></div>`,{b1:()=>{if(from==='play')return resume();phase=from;back();fill()}});
+  $('speed').onclick=e=>{const v=e.target.dataset?.v;if(v==null)return;speed=+v;try{localStorage.setItem(KEY,v)}catch{}
+    $('speed').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b===e.target))}}
+let tap=null,lastTap=-1e9;
+const opt={capture:true,passive:true};
+addEventListener('touchstart',e=>{
+  if(e.touches.length===1)tap={t:e.timeStamp,n:1,p:{}};
+  if(!tap)return;tap.n=Math.max(tap.n,e.touches.length);
+  for(const t of e.changedTouches)tap.p[t.identifier]=[t.clientX,t.clientY]},opt);
+addEventListener('touchmove',e=>{if(tap)for(const t of e.changedTouches){const p=tap.p[t.identifier];
+  if(p&&Math.hypot(t.clientX-p[0],t.clientY-p[1])>30)tap.n=9}},opt);
+addEventListener('touchcancel',()=>tap=null,opt);
+addEventListener('touchend',e=>{if(!tap||e.touches.length)return;
+  const ok=tap.n===2&&e.timeStamp-tap.t<350;tap=null;
+  if(!ok){lastTap=-1e9;return}
+  if(e.timeStamp-lastTap<600){lastTap=-1e9;settings()}else lastTap=e.timeStamp},opt);
 
 /* Dedo y teclado, solo como respaldo */
 let org;cv.onpointerdown=e=>{if(src!=='finger')return;org=[e.clientX,e.clientY];finger={x:0,y:0};cv.setPointerCapture(e.pointerId)};
@@ -206,8 +211,8 @@ addEventListener('keyup',e=>delete keys[e.key]);
 
 let lock;async function awake(){try{lock=await navigator.wakeLock?.request('screen')}catch{}}
 document.addEventListener('visibilitychange',()=>{if(document.hidden)pause('En pausa','La partida te espera donde la dejaste.');else if(lock)awake()});
-screen.orientation?.addEventListener?.('change',()=>{if(scrAngle()!==angle0)pause('La pantalla giró','Bloquea la rotación automática en los ajustes rápidos de la tablet y continúa.')});
+screen.orientation?.addEventListener?.('change',()=>{if(scrAngle()!==angle0)pause('La pantalla giró','Vuelve a ponerla en horizontal y toca Continuar.')});
 const ro=new ResizeObserver(size);ro.observe(cv);
 document.fonts?.ready.then(draw);
-size();pressed();start();requestAnimationFrame(frame);
+listen();size();start();requestAnimationFrame(frame);
 </script></body></html>
