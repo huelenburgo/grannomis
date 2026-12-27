@@ -46,7 +46,7 @@ let speed=2;
 try{const v=localStorage.getItem(KEY);if(v in ACCEL)speed=+v}catch{}
 
 let W=0,H=0,U=1,phase='start',ball={x:0,y:0,vx:0,vy:0},toks=[],order=[],next=0,time=0,bad=0;
-let up=null,last=0,neutral=[0,0,1],src='none',finger=null,keys={},tilt=[0,0],angle0=0;
+let up=null,last=0,src='none',finger=null,keys={},tilt=[0,0],angle0=0;
 
 /* Sensor: vector "arriba" en coordenadas de la tablet */
 function onOri(e){if(e.beta==null||e.gamma==null)return;
@@ -62,15 +62,13 @@ function onMot(e){const a=e.accelerationIncludingGravity;if(!a||a.x==null)return
 function got(v,s){up=v;src=s;last=performance.now()}
 const scrAngle=()=>(screen.orientation?.angle??window.orientation??0)*RAD;
 function toScreen(v){const t=scrAngle(),c=Math.cos(t),s=Math.sin(t);return[v[0]*c-v[1]*s,v[0]*s+v[1]*c,v[2]]}
-function readTilt(){ // [derecha, abajo] en radianes, respecto de la posición fijada
+function readTilt(){ // [derecha, abajo] en radianes; 0 es la tablet plana, con la pantalla hacia arriba
   if(finger)return[finger.x,finger.y];
   const kx=(keys.ArrowRight?1:0)-(keys.ArrowLeft?1:0),ky=(keys.ArrowDown?1:0)-(keys.ArrowUp?1:0);
   if(kx||ky)return[kx*12*RAD,ky*12*RAD];
   if(!up||src==='none')return[0,0];
-  const u=toScreen(up),n=toScreen(neutral),v=[n[1],-n[0],0],k=1/Math.max(.05,1+n[2]);
-  const X=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
-  const p=X(v,u),q=X(v,p),r=u.map((o,i)=>o+p[i]+q[i]*k);
-  let x=Math.asin(Math.max(-1,Math.min(1,-r[0]))),y=Math.asin(Math.max(-1,Math.min(1,r[1])));
+  const u=toScreen(up),lim=v=>Math.asin(Math.max(-1,Math.min(1,v)));
+  const x=lim(-u[0]),y=lim(u[1]);
   const m=Math.hypot(x,y);if(m<DEAD)return[0,0];
   const f=Math.min(m-DEAD,MAXT)/m;return[x*f,y*f]}
 
@@ -186,16 +184,16 @@ function card(html,acts){show=()=>card(html,acts);$('card').innerHTML=html;$('ov
   for(const[id,f]of Object.entries(acts))$(id).onclick=f}
 function start(){phase='start';card(`<h2>Inclina la tablet para rodar la bola</h2>
 <p>Toca las seis fichas de menor a mayor. Si tocas una fuera de orden, la bola rebota.</p>
-<p>Sostén la tablet como te acomode y pulsa Empezar: en esa posición la bola queda quieta.</p>
+<p>Con la tablet plana y la pantalla hacia arriba, la bola queda quieta. Rueda hacia el lado que baje.</p>
 <p>Lanza la bola tirando del resorte hacia abajo con el pulgar y soltándolo. El tiempo corre desde que entra al tablero.</p>
 <p>Para cambiar la velocidad, golpea dos veces la pantalla con dos dedos.</p>
 <div class="row"><button class="go" id="b1">Empezar</button><a href="../">Volver a los juegos</a></div>`,{b1:begin})}
 let starting=false;
-// Se escucha desde el principio, para conocer la posición al pulsar Empezar, y de nuevo tras el permiso, por si antes no llegaba nada
+// Se escucha desde el principio y de nuevo tras el permiso, por si antes no llegaba nada
 function listen(){removeEventListener('deviceorientation',onOri);removeEventListener('devicemotion',onMot);addEventListener('deviceorientation',onOri);addEventListener('devicemotion',onMot)}
-// Inicia una ronda. La posición de la tablet en este instante pasa a ser la neutra.
+// Inicia una ronda
 async function begin(){if(starting)return;starting=true;
-  let held=up;src=up?src:'none';
+  src=up?src:'none';
   let ask;try{ask=window.DeviceMotionEvent?.requestPermission?.()}catch{}
   const full=fill();
   try{ac??=new AudioContext;ac.resume()}catch{}
@@ -203,10 +201,10 @@ async function begin(){if(starting)return;starting=true;
   try{await ask}catch{}
   listen();
   const t0=performance.now();while(!up&&performance.now()-t0<1500)await wait(30);
-  held??=up;await Promise.race([full,wait(1500)]);
+  await Promise.race([full,wait(1500)]);
   starting=false;
-  if(!held)return noSensor();
-  neutral=held;if(next>=N)round();play()}
+  if(!up)return noSensor();
+  if(next>=N)round();play()}
 function noSensor(){phase='nosensor';card(`<h2>Aquí no llega la inclinación</h2>
 <p>Abre esta página en Chrome, en una tablet o un teléfono. Si ya estás ahí, revisa que los sensores de movimiento estén permitidos en Chrome: Configuración, Configuración de sitios, Sensores de movimiento.</p>
 <p>Mientras tanto puedes mover la bola arrastrando el dedo sobre el tablero, o con las flechas del teclado. La barra espaciadora lanza la bola.</p>
