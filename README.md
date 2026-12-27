@@ -4,7 +4,7 @@ Juegos para tablet que se abren en el navegador, sin instalar nada.
 
 | Carpeta | Qué es | Estado |
 | --- | --- | --- |
-| [`ordenar-inclinando`](ordenar-inclinando/) | Se inclina la tablet para rodar una bola y tocar números de menor a mayor | Prueba de control |
+| [`ordenar-inclinando`](ordenar-inclinando/) | Se lanza una bola con un resorte, como en un flíper, y se inclina la tablet para tocar números de menor a mayor | Prueba de control |
 
 ## Cómo está organizado
 

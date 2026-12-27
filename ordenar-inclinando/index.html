@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="es"><head><meta charset="utf-8">
-<title>Prueba de inclinación</title>
+<title>Ordenar inclinando</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#083f43">
 <link rel="manifest" href="../manifest.webmanifest">
@@ -76,20 +76,27 @@ function readTilt(){ // [derecha, abajo] en radianes, respecto de la posición f
 
 /* Tablero */
 const rb=()=>U*.032, rt=()=>U*.06;
+// Salida de flíper: carril a la derecha, con resorte abajo y una curva arriba que manda la bola al tablero
+// w: borde izquierdo del carril · R: radio de la curva · top: donde empieza la pared · rest: reposo de la bola · tug: recorrido del resorte
+const LAUNCH=2.7, WEIGHT=1.2; // rapidez con el resorte a fondo y peso dentro del carril, en "tableros"
+const lane=()=>{const l=U*.1;return{l,w:W-l,R:l*1.9,top:l*2.6,rest:H-Math.min(H*.22,U*.17),tug:Math.min(H*.12,U*.09),t:U*.012}};
+let where='ready',pull=0; // where: ready (sobre el resorte), lane (subiendo) o board (en el tablero)
 function place(){const mx=rt()+2.8*rb();
   for(let t=0,d=2*rt()+4.5*rb();t<300;t++,d*=.995){const p=[];
-    for(let k=0;k<300&&p.length<N;k++){const x=mx+Math.random()*(W-2*mx),y=mx+Math.random()*(H-2*mx);
-      if(Math.hypot(x-W/2,y-H/2)>d*.85&&p.every(o=>Math.hypot(o.x-x,o.y-y)>d))p.push({x,y})}
+    for(let k=0;k<300&&p.length<N;k++){const x=mx+Math.random()*(lane().w-2*mx),y=mx+Math.random()*(H-2*mx);
+      if(p.every(o=>Math.hypot(o.x-x,o.y-y)>d))p.push({x,y})}
     if(p.length===N)return p}
-  return Array.from({length:N},(_,i)=>({x:W*(i+1)/(N+1),y:H*(i%2?.25:.75)}))}
-function center(){ball={x:W/2,y:H/2,vx:0,vy:0}}
+  return Array.from({length:N},(_,i)=>({x:lane().w*(i+1)/(N+1),y:H*(i%2?.25:.75)}))}
+function ready(){const L=lane();where='ready';pull=0;ball={x:W-L.l/2+L.t/4,y:L.rest,vx:0,vy:0}}
+function launch(){const p=pull;pull=0;if(where!=='ready'||p<.1)return;
+  where='lane';ball.vy=-p*LAUNCH*U;beep(160+p*200,.2,'sawtooth',.08)}
 function round(){const s=new Set;while(s.size<N)s.add(1+Math.floor(Math.random()*99));
   const nums=[...s];order=[...nums].sort((a,b)=>a-b);
-  toks=place().map((p,i)=>({...p,n:nums[i],done:false,shake:0}));next=0;time=0;bad=0;center();slots();clock()}
+  toks=place().map((p,i)=>({...p,n:nums[i],done:false,shake:0}));next=0;time=0;bad=0;ready();slots();clock()}
 function size(){const r=cv.getBoundingClientRect(),d=Math.min(devicePixelRatio||1,2);if(!r.width)return;
   const ow=W,oh=H;W=r.width;H=r.height;U=Math.sqrt(W*H);cv.width=W*d;cv.height=H*d;g.setTransform(d,0,0,d,0,0);
   if(time>0)for(const o of[...toks,ball]){o.x*=W/ow;o.y*=H/oh}
-  else if(toks.length){const p=place();toks.forEach((t,i)=>Object.assign(t,p[i]));center()}else round()}
+  else if(toks.length){const p=place();toks.forEach((t,i)=>Object.assign(t,p[i]));ready()}else round()}
 const slots=()=>$('slots').innerHTML=order.map((n,i)=>i<next?`<i class="on">${n}</i>`:'<i></i>').join('');
 const fmt=s=>s.toFixed(1).replace('.',',')+' s', clock=()=>$('time').textContent=fmt(time);
 
@@ -97,13 +104,27 @@ const fmt=s=>s.toFixed(1).replace('.',',')+' s', clock=()=>$('time').textContent
 let ac;function beep(f,d,type='triangle',v=.16){if(!ac)return;const o=ac.createOscillator(),a=ac.createGain(),t=ac.currentTime;
   o.type=type;o.frequency.value=f;a.gain.setValueAtTime(v,t);a.gain.exponentialRampToValueAtTime(.001,t+d);o.connect(a).connect(ac.destination);o.start(t);o.stop(t+d)}
 
-function step(dt){const[tx,ty]=tilt;
-  const k=ACCEL[speed]*U,f=Math.exp(-.9*dt);
-  ball.vx=(ball.vx+Math.sin(tx)*k*dt)*f;ball.vy=(ball.vy+Math.sin(ty)*k*dt)*f;
+// Pared con puntas redondas entre dos puntos
+function wall(x1,y1,x2,y2,b){const ex=x2-x1,ey=y2-y1,m=rb()+lane().t/2;
+  const k=Math.max(0,Math.min(1,((ball.x-x1)*ex+(ball.y-y1)*ey)/(ex*ex+ey*ey)));
+  const dx=ball.x-x1-k*ex,dy=ball.y-y1-k*ey,d=Math.hypot(dx,dy)||1;if(d>=m)return;
+  const nx=dx/d,ny=dy/d,vn=ball.vx*nx+ball.vy*ny;ball.x+=nx*(m-d);ball.y+=ny*(m-d);
+  if(vn<0){ball.vx-=(1+b)*vn*nx;ball.vy-=(1+b)*vn*ny}}
+function step(dt){const L=lane(),r=rb(),b=.45;
+  if(where==='ready'){ball.y=L.rest+pull*L.tug;return}
+  const[tx,ty]=tilt,k=ACCEL[speed]*U,f=Math.exp(-.9*dt);
+  if(where==='lane'&&ball.y>L.top)ball.vy+=WEIGHT*U*dt; // en el carril manda el resorte, no la inclinación
+  else{ball.vx=(ball.vx+Math.sin(tx)*k*dt)*f;ball.vy=(ball.vy+Math.sin(ty)*k*dt)*f}
   ball.x+=ball.vx*dt;ball.y+=ball.vy*dt;
-  const r=rb(),b=.45;
   if(ball.x<r){ball.x=r;ball.vx=Math.abs(ball.vx)*b}if(ball.x>W-r){ball.x=W-r;ball.vx=-Math.abs(ball.vx)*b}
   if(ball.y<r){ball.y=r;ball.vy=Math.abs(ball.vy)*b}if(ball.y>H-r){ball.y=H-r;ball.vy=-Math.abs(ball.vy)*b}
+  const cx=ball.x-(W-L.R),cy=ball.y-L.R,c=Math.hypot(cx,cy); // curva: la bola se desliza por ella sin rebotar
+  if(cx>0&&cy<0&&c>L.R-r){const nx=cx/c,ny=cy/c,vn=ball.vx*nx+ball.vy*ny;
+    ball.x-=nx*(c-L.R+r);ball.y-=ny*(c-L.R+r);if(vn>0){ball.vx-=vn*nx;ball.vy-=vn*ny}}
+  wall(L.w,L.top,L.w,H+r,b);
+  if(where==='board')wall(L.w,L.top,W,L.top-L.l*.6,b); // compuerta: ya no se vuelve al carril
+  else{if(ball.x<L.w-r-L.t)where='board';
+    else if(ball.y>=L.rest&&ball.vy>0)return ready()} // le faltó impulso: vuelve al resorte
   for(const t of toks){if(t.done)continue;const dx=ball.x-t.x,dy=ball.y-t.y,d=Math.hypot(dx,dy)||1,m=r+rt();
     if(d>=m){if(d>m*1.12)t.hit=false;continue}
     if(t.n===order[next]){t.done=true;next++;beep(392*Math.pow(2,next*2/12),.25);slots();if(next===N)return finish();continue}
@@ -112,26 +133,41 @@ function step(dt){const[tx,ty]=tilt;
     if(!t.hit){t.hit=true;t.shake=.35;bad++;beep(120,.12,'sine',.12)}}}
 
 function disc(x,y,r,c){g.fillStyle=c;g.beginPath();g.arc(x,y,r,0,7);g.fill()}
+function drawLane(){const L=lane(),r=rb(),x=W-L.l/2+L.t/4;
+  g.fillStyle='#0e8a83';g.fillRect(L.w,L.top,L.l,H-L.top);
+  g.fillStyle='#083f43';g.beginPath();g.moveTo(W-L.R,0);g.arc(W-L.R,L.R,L.R,-Math.PI/2,0);g.lineTo(W,0);g.fill();
+  // Resorte
+  const y=L.rest+pull*L.tug+r,n=7;g.lineJoin=g.lineCap='round';
+  g.strokeStyle='#fff8e7';g.lineWidth=U*.007;g.beginPath();
+  for(let i=0;i<=n;i++)g.lineTo(x+(i%2?1:-1)*r*.62,y+r*.35+(H-y-r*.35)*i/n);g.stroke();
+  g.fillStyle='#ff5a3c';g.fillRect(x-r,y,r*2,r*.35);
+  // Pared y compuerta
+  g.strokeStyle='#fff8e7';g.lineWidth=L.t;g.beginPath();g.moveTo(L.w,H+L.t);g.lineTo(L.w,L.top);if(where==='board')g.lineTo(W,L.top-L.l*.6);g.stroke();
+  // Indicación junto al resorte
+  if(where==='ready'&&phase==='play'&&pull===0){const a=(performance.now()/900)%1,hx=x,hy=L.rest-r*2.6;
+    g.strokeStyle='#fff8e7';g.lineWidth=U*.009;g.globalAlpha=1-a*.7;g.beginPath();
+    g.moveTo(hx-r*.5,hy+a*r*.7-r*.4);g.lineTo(hx,hy+a*r*.7);g.lineTo(hx+r*.5,hy+a*r*.7-r*.4);g.stroke();g.globalAlpha=1}}
 function draw(){g.fillStyle='#19b3a8';g.fillRect(0,0,W,H);
   g.fillStyle='#14a399';g.beginPath();g.ellipse(W*.86,H*1.02,W*.5,H*.62,0,0,7);g.fill();
   g.fillStyle='#24c0b3';g.beginPath();g.ellipse(W*.08,-H*.02,W*.42,H*.5,0,0,7);g.fill();
+  drawLane();
+  // Nivel: muestra la inclinación que lee el juego
+  const q=Math.max(22,U*.035),lx=q+12,ly=q+12;disc(lx,ly,q,'#083f4399');disc(lx,ly,q*.14,'#ffffff80');
+  disc(lx+tilt[0]/MAXT*q*.72,ly+tilt[1]/MAXT*q*.72,q*.24,'#ff5a3c')
   const R=rt(),r=rb();g.textAlign='center';g.textBaseline='middle';
   for(const t of toks){if(t.done){disc(t.x,t.y,R*.9,'#0e8a83');continue}
     const x=t.x+(t.shake>0?Math.sin(t.shake*60)*R*.12:0);
     disc(x+R*.1,t.y+R*.16,R,'#0b7a75');disc(x,t.y,R,'#e4d6b4');disc(x,t.y-R*.06,R*.95,'#fff8e7');
     g.fillStyle='#0a2e31';g.font=`700 ${R*.95}px Lexend,sans-serif`;g.fillText(t.n,x,t.y)}
-  disc(ball.x+r*.35,ball.y+r*.5,r,'#0b7a75');
+  if(where!=='ready')disc(ball.x+r*.35,ball.y+r*.5,r,'#0b7a75');
   const s=g.createRadialGradient(ball.x-r*.35,ball.y-r*.4,r*.1,ball.x,ball.y,r);
-  s.addColorStop(0,'#fff');s.addColorStop(.35,'#c9d3d6');s.addColorStop(1,'#56676c');disc(ball.x,ball.y,r,s);
-  // Nivel: muestra la inclinación que lee el juego
-  const q=Math.max(22,U*.035),x=W-q-12,y=q+12;disc(x,y,q,'#083f4399');disc(x,y,q*.14,'#ffffff80');
-  disc(x+tilt[0]/MAXT*q*.72,y+tilt[1]/MAXT*q*.72,q*.24,'#ff5a3c')}
+  s.addColorStop(0,'#fff');s.addColorStop(.35,'#c9d3d6');s.addColorStop(1,'#56676c');disc(ball.x,ball.y,r,s);}
 
 let prev=0;
 function frame(now){const dt=Math.min(.05,(now-prev)/1000||0);prev=now;tilt=readTilt();
   if(phase==='play'){
     if(pulse&&src!=='finger'&&now-last>3000)pause('El sensor de inclinación no responde','No es un problema de internet. Toca Continuar para retomar la partida.');
-    else{time+=dt;clock();for(let i=0;i<4&&phase==='play';i++)step(dt/4)}}
+    else{if(where==='board'){time+=dt;clock()}for(let i=0;i<4&&phase==='play';i++)step(dt/4)}}
   toks.forEach(t=>t.shake=Math.max(0,t.shake-dt));draw();requestAnimationFrame(frame)}
 
 /* Pantalla completa: el navegador solo la permite después de un toque. Desde el ícono de inicio ya viene sin barras. */
@@ -151,6 +187,7 @@ function card(html,acts){show=()=>card(html,acts);$('card').innerHTML=html;$('ov
 function start(){phase='start';card(`<h2>Inclina la tablet para rodar la bola</h2>
 <p>Toca las seis fichas de menor a mayor. Si tocas una fuera de orden, la bola rebota.</p>
 <p>Sostén la tablet como te acomode y pulsa Empezar: en esa posición la bola queda quieta.</p>
+<p>Lanza la bola tirando del resorte hacia abajo con el pulgar y soltándolo. El tiempo corre desde que entra al tablero.</p>
 <p>Para cambiar la velocidad, golpea dos veces la pantalla con dos dedos.</p>
 <div class="row"><button class="go" id="b1">Empezar</button><a href="../">Volver a los juegos</a></div>`,{b1:begin})}
 let starting=false;
@@ -172,9 +209,9 @@ async function begin(){if(starting)return;starting=true;
   neutral=held;if(next>=N)round();play()}
 function noSensor(){phase='nosensor';card(`<h2>Aquí no llega la inclinación</h2>
 <p>Abre esta página en Chrome, en una tablet o un teléfono. Si ya estás ahí, revisa que los sensores de movimiento estén permitidos en Chrome: Configuración, Configuración de sitios, Sensores de movimiento.</p>
-<p>Mientras tanto puedes mover la bola arrastrando el dedo sobre el tablero, o con las flechas del teclado.</p>
+<p>Mientras tanto puedes mover la bola arrastrando el dedo sobre el tablero, o con las flechas del teclado. La barra espaciadora lanza la bola.</p>
 <div class="row"><button class="go" id="b1">Reintentar</button><button id="b2">Jugar con el dedo</button></div>`,{b1:begin,b2:async()=>{src='finger';await fill();play()}})}
-function play(){angle0=scrAngle();ball.vx=ball.vy=0;$('over').hidden=true;last=performance.now();phase='play'}
+function play(){pull=0;angle0=scrAngle();ball.vx=ball.vy=0;$('over').hidden=true;last=performance.now();phase='play'}
 async function resume(){await Promise.race([fill(),wait(1500)]);awake();play()}
 function pause(t,p){if(phase!=='play')return;phase='pause';card(`<h2>${t}</h2><p>${p}</p><div class="row"><button class="go" id="b1">Continuar</button><a href="../">Volver a los juegos</a></div>`,{b1:resume})}
 function finish(){phase='done';beep(784,.5);
@@ -182,7 +219,7 @@ function finish(){phase='done';beep(784,.5);
 <div class="row"><button class="go" id="b1">Otra ronda</button><a href="../">Volver a los juegos</a></div>`,{b1:()=>{if(src==='finger'){round();fill().then(play)}else begin()}})}
 
 /* Ajuste de velocidad: dos golpes con dos dedos */
-function settings(){if(phase==='settings'||starting)return;
+function settings(){if(phase==='settings'||starting)return;pull=0;
   const from=phase,back=show;phase='settings';
   card(`<h2>Velocidad de la bola</h2><div class="row" id="speed">${SPEEDS.map((n,i)=>`<button data-v="${i}" aria-pressed="${i===speed}">${n}</button>`).join('')}</div>
 <div class="row"><button class="go" id="b1">Listo</button></div>`,{b1:()=>{if(from==='play')return resume();phase=from;back();fill()}});
@@ -202,10 +239,18 @@ addEventListener('touchend',e=>{if(!tap||e.touches.length)return;
   if(!ok){lastTap=-1e9;return}
   if(e.timeStamp-lastTap<600){lastTap=-1e9;settings()}else lastTap=e.timeStamp},opt);
 
-/* Dedo y teclado, solo como respaldo */
-let org;cv.onpointerdown=e=>{if(src!=='finger')return;org=[e.clientX,e.clientY];finger={x:0,y:0};cv.setPointerCapture(e.pointerId)};
-cv.onpointermove=e=>{if(!finger)return;const k=MAXT/(U*.18);let x=(e.clientX-org[0])*k,y=(e.clientY-org[1])*k;const m=Math.max(1,Math.hypot(x,y)/MAXT);finger={x:x/m,y:y/m}};
-cv.onpointerup=cv.onpointercancel=()=>finger=null;
+/* Resorte: se arrastra hacia abajo desde cualquier punto del tablero y se suelta */
+let grab=null;
+/* Dedo y teclado para mover la bola, solo como respaldo */
+let org;cv.onpointerdown=e=>{
+  if(where==='ready'){if(phase==='play'&&!grab){grab={id:e.pointerId,y:e.clientY};cv.setPointerCapture(e.pointerId)}return}
+  if(src!=='finger')return;org=[e.clientX,e.clientY];finger={x:0,y:0};cv.setPointerCapture(e.pointerId)};
+cv.onpointermove=e=>{
+  if(grab){if(e.pointerId===grab.id&&phase==='play'&&where==='ready')pull=Math.max(0,Math.min(1,(e.clientY-grab.y)/(lane().tug*1.3)));return}
+  if(!finger)return;const k=MAXT/(U*.18);let x=(e.clientX-org[0])*k,y=(e.clientY-org[1])*k;const m=Math.max(1,Math.hypot(x,y)/MAXT);finger={x:x/m,y:y/m}};
+cv.onpointerup=e=>{if(grab){if(e.pointerId===grab.id){grab=null;if(phase==='play')launch()}return}finger=null};
+cv.onpointercancel=e=>{if(grab?.id===e.pointerId){grab=null;pull=0}finger=null};
+addEventListener('keydown',e=>{if(e.key===' '&&phase==='play'&&where==='ready'){pull=1;launch();e.preventDefault()}});
 addEventListener('keydown',e=>{if(e.key.startsWith('Arrow')&&phase==='play'){keys[e.key]=1;e.preventDefault()}});
 addEventListener('keyup',e=>delete keys[e.key]);
 
