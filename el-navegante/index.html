@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8">
+<title>El navegante</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#083f43">
+<link rel="manifest" href="../manifest.webmanifest">
+<link rel="icon" href="../iconos/icono-192.png">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lexend:wght@400;600;700&display=swap">
+<style>
+:root{color-scheme:light;--deep:#083f43;--mid:#0a6e6c;--sea:#19a5a3;--paper:#fff8e7;--ink:#0a2e31;--hot:#ff5a3c}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--deep);color:var(--paper);font:16px/1.45 Lexend,system-ui,sans-serif;display:grid;grid-template-rows:auto minmax(0,1fr);overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none}
+header{display:flex;align-items:center;gap:16px;padding:10px 18px;justify-content:space-between;min-height:66px}
+h1{font-size:clamp(20px,3vw,28px);line-height:1.15;margin:0;font-weight:700}
+h1 small{font-size:16px;font-weight:400;margin-left:8px;white-space:nowrap}
+#food{flex:0 0 clamp(150px,26vw,280px);font-size:15px}
+#food div{height:14px;border-radius:7px;background:#ffffff2e;overflow:hidden;margin-top:4px}
+#food i{display:block;height:100%;width:100%;background:#ffd27a;transform-origin:left}
+#food.low i{background:var(--hot)}
+#food b{font-variant-numeric:tabular-nums}
+main{position:relative;margin:0 16px 16px;border-radius:22px;overflow:hidden;background:var(--sea)}
+canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;display:block}
+button{font:600 15px Lexend,sans-serif;min-height:44px;padding:0 14px;border:0;border-radius:10px;background:#14676a;color:var(--paper);cursor:pointer}
+a:focus-visible,button:focus-visible{outline:3px solid #fff;outline-offset:2px}
+button.go{background:var(--hot);color:#2b0700;font-size:19px;min-height:56px;padding:0 28px;border-radius:14px}
+#zoom{position:absolute;left:14px;bottom:14px;display:grid;gap:10px}
+#zoom button{width:64px;height:64px;padding:0;border-radius:18px;background:var(--deep);display:grid;place-items:center}
+#zoom button:disabled{opacity:.4}
+#zoom svg{width:30px;stroke:currentColor;stroke-width:4;stroke-linecap:round}
+#dock{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);width:min(560px,100% - 200px);background:var(--paper);color:var(--ink);border-radius:20px;padding:14px 18px;display:flex;align-items:center;justify-content:space-between;gap:16px}
+#dock b{display:block;font-size:20px;line-height:1.2}
+#toast{position:absolute;left:50%;top:14px;transform:translateX(-50%);max-width:calc(100% - 180px);background:var(--deep);border-radius:14px;padding:10px 18px;font-weight:600;font-size:17px;text-align:center}
+#dock[hidden],#toast[hidden]{display:none}
+#over{touch-action:pan-y;position:absolute;inset:0;display:grid;place-items:center;overflow:auto;padding:16px;background:#083f43d9}
+#over[hidden]{display:none}
+#card{background:var(--paper);color:var(--ink);border-radius:20px;padding:clamp(18px,3vw,30px);width:min(100%,600px)}
+#card h2{margin:0 0 8px;font-size:clamp(24px,4vw,34px);line-height:1.1}
+#card p{margin:0 0 12px}
+#card a{color:var(--ink);min-height:44px;padding:0 10px;display:grid;place-items:center}
+#card .row{align-items:center;display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
+#card .row button:not(.go){background:#d9ebe4;color:var(--ink)}
+#card .row button[aria-pressed=true]:not(.go){color:#fff;background:var(--mid)}
+</style></head><body>
+<header><h1 id="goal"></h1><div id="food"><span>Provisiones: <b id="left"></b></span><div><i id="bar"></i></div></div></header>
+<main><canvas id="c" aria-label="Mapa con un barco y puertos"></canvas>
+<div id="toast" role="status" hidden></div>
+<div id="zoom"><button id="in" aria-label="Acercar"><svg viewBox="0 0 30 30"><path d="M4 15h22M15 4v22"/></svg></button><button id="out" aria-label="Alejar"><svg viewBox="0 0 30 30"><path d="M4 15h22"/></svg></button></div>
+<div id="dock" hidden><div><b id="dname"></b><span id="dinfo"></span></div><button class="go" id="sail">Zarpar</button></div>
+<div id="over"><div id="card"></div></div></main>
+<script src="mapa.js"></script><script src="puertos.js"></script>
+<script>
+/* Reglas provisionales: se cambian aquí */
+const ALCANCE=900;        // km que se pueden navegar antes de quedarse sin provisiones
+const TRAMO=650;          // km máximos entre recaladas de la ruta que el juego garantiza (menos que ALCANCE, para dejar margen)
+const RECALADAS=[1,3];    // mínimo y máximo de recaladas intermedias de esa ruta
+const CERRADOS=.35;       // parte de los puertos donde no se puede recalar; se sortean en cada viaje
+const NOMBRE_KM=60, LLEGADA_KM=8; // a qué distancia se lee el nombre y a qué distancia se llega
+const VISTAS=[250,420,700,1100,1700]; // km de ancho que muestra cada nivel de zoom; el Mediterráneo mide unos 3.700
+
+const $=id=>document.getElementById(id), cv=$('c'), g=cv.getContext('2d');
+const RAD=Math.PI/180, N=PUERTOS.length;
+// Velocidad: km por segundo a fondo, con la vista intermedia
+const SPEEDS=['Baja','Media','Alta'], VMAX=[70,115,170], DEAD=1.5*RAD, MAXT=25*RAD, DRAG=1.1;
+const KEY='el-navegante-velocidad';
+let speed=1;
+try{const v=localStorage.getItem(KEY);if(v in VMAX)speed=+v}catch{}
+
+let W=0,H=0,D=1,phase='start',ship={x:0,y:0,vx:0,vy:0,a:0},wake=[];
+let from=0,to=0,at=0,closed=new Set,seen=new Set,near=-1,away=-1,food=ALCANCE,km=0,stops=0,tows=0,low=false;
+let up=null,last=0,src='none',finger=null,keys={},tilt=[0,0],angle0=0;
+
+/* Sensor: vector "arriba" en coordenadas de la tablet */
+function onOri(e){if(e.beta==null||e.gamma==null)return;
+  const b=e.beta*RAD,c=e.gamma*RAD;
+  got([-Math.cos(b)*Math.sin(c),Math.sin(b),Math.cos(b)*Math.cos(c)],'ori')}
+// Con la tablet quieta Chrome deja de mandar deviceorientation, pero no devicemotion: ese es el pulso del sensor
+let pulse=false;
+function onMot(e){const a=e.accelerationIncludingGravity;if(!a||a.x==null)return;
+  pulse=true;last=performance.now();if(src==='ori')return;
+  const m=Math.hypot(a.x,a.y,a.z);if(m<3)return;
+  const s=/iPad|iPhone|Macintosh/.test(navigator.userAgent)?-1:1,k=.2,p=up||[0,0,1];
+  got([a.x,a.y,a.z].map((v,i)=>p[i]*(1-k)+s*v/m*k),'mot')}
+function got(v,s){up=v;src=s;last=performance.now()}
+const scrAngle=()=>(screen.orientation?.angle??window.orientation??0)*RAD;
+function toScreen(v){const t=scrAngle(),c=Math.cos(t),s=Math.sin(t);return[v[0]*c-v[1]*s,v[0]*s+v[1]*c,v[2]]}
+function readTilt(){ // [derecha, abajo] en radianes; 0 es la tablet plana, con la pantalla hacia arriba
+  if(finger)return[finger.x,finger.y];
+  const kx=(keys.ArrowRight?1:0)-(keys.ArrowLeft?1:0),ky=(keys.ArrowDown?1:0)-(keys.ArrowUp?1:0);
+  if(kx||ky)return[kx*12*RAD,ky*12*RAD];
+  if(!up||src==='none')return[0,0];
+  const u=toScreen(up),lim=v=>Math.asin(Math.max(-1,Math.min(1,v)));
+  const x=lim(-u[0]),y=lim(u[1]);
+  const m=Math.hypot(x,y);if(m<DEAD)return[0,0];
+  const f=Math.min(m-DEAD,MAXT)/m;return[x*f,y*f]}
+
+/* Mapa: x es la longitud; y, la latitud en proyección Mercator, ambas en grados */
+const kmDeg=y=>111.32/Math.cosh(y*RAD); // km que mide un grado del mapa a esa altura
+const kmTo=p=>Math.hypot(p.x-ship.x,p.y-ship.y)*kmDeg(ship.y);
+const tiles=new Map,cells=new Map,CELL=.25;
+function tile(i,j){const id=i+','+j;if(tiles.has(id))return tiles.get(id);
+  const raw=MAPA.losas[id];if(!raw){tiles.set(id,null);return null}
+  const q=MAPA.q,x0=i*MAPA.lado*q-MAPA.borde,y0=j*MAPA.lado*q-MAPA.borde,x1=x0+MAPA.lado*q+2*MAPA.borde,y1=y0+MAPA.lado*q+2*MAPA.borde;
+  const land=new Path2D,coast=new Path2D;
+  for(const r of raw){const d=r.split(' ').map(Number),p=[];let x=0,y=0;
+    for(let k=0;k<d.length;k+=2)p.push([x+=d[k],y+=d[k+1]]);
+    let pen=false;p.forEach((a,k)=>{const b=p[(k+1)%p.length];
+      k?land.lineTo(a[0]/q,a[1]/q):land.moveTo(a[0]/q,a[1]/q);
+      // Los bordes de la losa no son costa
+      if(a[0]===b[0]&&(a[0]===x0||a[0]===x1)||a[1]===b[1]&&(a[1]===y0||a[1]===y1)){pen=false;return}
+      if(!pen)coast.moveTo(a[0]/q,a[1]/q);pen=true;coast.lineTo(b[0]/q,b[1]/q);
+      const s=[a[0]/q,a[1]/q,b[0]/q,b[1]/q],f=Math.floor;
+      for(let u=f(Math.min(s[0],s[2])/CELL);u<=f(Math.max(s[0],s[2])/CELL);u++)for(let v=f(Math.min(s[1],s[3])/CELL);v<=f(Math.max(s[1],s[3])/CELL);v++){
+        const c=u+','+v;cells.has(c)?cells.get(c).push(s):cells.set(c,[s])}});
+    land.closePath()}
+  const t={land,coast};tiles.set(id,t);return t}
+
+/* Zoom y cámara. El fondo se dibuja una vez, más grande que la pantalla, y se reutiliza mientras alcance */
+let zoom=2,view=VISTAS[2];
+const scale=(v=view)=>W/v*kmDeg(41); // píxeles por grado
+const bg=document.createElement('canvas'),b=bg.getContext('2d');let back=null;
+function paint(){const m=.22,w=W*(1+2*m),h=H*(1+2*m),k=scale(VISTAS[zoom]);
+  const pw=Math.round(w*D),ph=Math.round(h*D);if(bg.width!==pw||bg.height!==ph){bg.width=pw;bg.height=ph}
+  b.setTransform(D,0,0,D,0,0);b.fillStyle='#19a5a3';b.fillRect(0,0,w,h);
+  const x0=ship.x-w/2/k,x1=ship.x+w/2/k,y0=ship.y-h/2/k,y1=ship.y+h/2/k,f=Math.floor,L=MAPA.lado,ts=[];
+  for(let i=f(x0/L);i<=f(x1/L);i++)for(let j=f(y0/L);j<=f(y1/L);j++){const t=tile(i,j);if(t)ts.push(t)}
+  // Líneas de la carta
+  const gs=k>90?1:5;b.strokeStyle='#ffffff24';b.lineWidth=1;b.beginPath();
+  for(let x=Math.ceil(x0/gs)*gs;x<x1;x+=gs){b.moveTo((x-x0)*k,0);b.lineTo((x-x0)*k,h)}
+  for(let y=Math.ceil(y0/gs)*gs;y<y1;y+=gs){b.moveTo(0,(y1-y)*k);b.lineTo(w,(y1-y)*k)}b.stroke();
+  b.setTransform(D*k,0,0,-D*k,-x0*k*D,y1*k*D);b.lineJoin=b.lineCap='round';
+  for(const[c,px]of[['#36b9b2',26],['#5fcdc1',12]]){b.strokeStyle=c;b.lineWidth=px/k;for(const t of ts)b.stroke(t.coast)}
+  b.fillStyle='#f1dfb0';for(const t of ts)b.fill(t.land,'evenodd');
+  b.strokeStyle='#8a6532';b.lineWidth=2/k;for(const t of ts)b.stroke(t.coast);
+  back={x:ship.x,y:ship.y,k,w,h}}
+function setZoom(z){if(z>zoom)back=null;zoom=Math.max(0,Math.min(VISTAS.length-1,z));$('in').disabled=zoom===0;$('out').disabled=zoom===VISTAS.length-1}
+$('in').onclick=()=>setZoom(zoom-1);$('out').onclick=()=>setZoom(zoom+1);
+function size(){const r=cv.getBoundingClientRect();if(!r.width)return;D=Math.min(devicePixelRatio||1,2);
+  W=r.width;H=r.height;cv.width=W*D;cv.height=H*D;g.setTransform(D,0,0,D,0,0);back=null}
+
+/* Viaje: el destino queda más lejos que el alcance, y siempre existe una ruta por puertos abiertos */
+function trip(start){const rnd=n=>Math.floor(Math.random()*n);
+  for(;;){from=start??rnd(N);to=rnd(N);if(from===to||DISTANCIAS[from][to]<ALCANCE*1.1)continue;
+    closed=new Set;for(let i=0;i<N;i++)if(i!==from&&i!==to&&Math.random()<CERRADOS)closed.add(i);
+    const hops=Array(N).fill(-1);hops[from]=0;
+    for(const q=[from];q.length;){const i=q.shift();for(let j=0;j<N;j++)if(hops[j]<0&&!closed.has(j)&&DISTANCIAS[i][j]<=TRAMO){hops[j]=hops[i]+1;q.push(j)}}
+    const mid=hops[to]-1;if(mid>=RECALADAS[0]&&mid<=RECALADAS[1])break}
+  seen=new Set([from]);km=stops=tows=0;moor(from);
+  $('goal').innerHTML=`Destino: ${PUERTOS[to].n} <small>${PUERTOS[to].region}</small>`}
+function moor(i){at=away=i;ship.x=PUERTOS[i].x;ship.y=PUERTOS[i].y;ship.vx=ship.vy=0;wake=[];back=null;food=ALCANCE;low=false;hud()}
+function hud(){const l=Math.max(0,food);$('left').textContent=Math.ceil(l/10)*10+' km';$('bar').style.transform=`scaleX(${l/ALCANCE})`;$('food').classList.toggle('low',l<ALCANCE*.25)}
+let toastT;function toast(t){$('toast').textContent=t;$('toast').hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>$('toast').hidden=true,3500)}
+function dock(first){phase='dock';$('over').hidden=true;$('toast').hidden=true;$('dname').textContent=(first?'Estás en ':'Recalaste en ')+PUERTOS[at].n;
+  $('dinfo').textContent=`Hoy: ${PUERTOS[at].hoy}. Provisiones completas.`;$('dock').hidden=false}
+function arrive(i){
+  if(closed.has(i)){away=i;beep(150,.25,'sine',.14);toast(`En ${PUERTOS[i].n} no se puede recalar`);return}
+  if(i!==to&&i!==at)stops++;
+  moor(i);
+  if(i===to)return finish();
+  beep(523,.18);setTimeout(()=>beep(659,.3),130);dock()}
+
+/* Sonido */
+let ac;function beep(f,d,type='triangle',v=.16){if(!ac)return;const o=ac.createOscillator(),a=ac.createGain(),t=ac.currentTime;
+  o.type=type;o.frequency.value=f;a.gain.setValueAtTime(v,t);a.gain.exponentialRampToValueAtTime(.001,t+d);o.connect(a).connect(ac.destination);o.start(t);o.stop(t+d)}
+
+const R=.028; // radio del barco en grados; igual que RADIO en herramientas/generar.py
+function step(dt){const kd=kmDeg(ship.y);
+  // Al alejar la vista el barco avanza algo más rápido, para que en pantalla no parezca detenido
+  const a=VMAX[speed]*Math.sqrt(view/700)*DRAG/Math.sin(MAXT)/kd,f=Math.exp(-DRAG*dt);
+  ship.vx=(ship.vx+Math.sin(tilt[0])*a*dt)*f;ship.vy=(ship.vy-Math.sin(tilt[1])*a*dt)*f;
+  const ox=ship.x,oy=ship.y;ship.x+=ship.vx*dt;ship.y+=ship.vy*dt;
+  const L=MAPA.lado,F=Math.floor;
+  for(let i=F((ship.x-R)/L);i<=F((ship.x+R)/L);i++)for(let j=F((ship.y-R)/L);j<=F((ship.y+R)/L);j++)tile(i,j);
+  for(let u=F((ship.x-R)/CELL);u<=F((ship.x+R)/CELL);u++)for(let v=F((ship.y-R)/CELL);v<=F((ship.y+R)/CELL);v++)
+    for(const s of cells.get(u+','+v)||[]){const ex=s[2]-s[0],ey=s[3]-s[1];
+      const t=Math.max(0,Math.min(1,((ship.x-s[0])*ex+(ship.y-s[1])*ey)/(ex*ex+ey*ey)));
+      const dx=ship.x-s[0]-t*ex,dy=ship.y-s[1]-t*ey,d=Math.hypot(dx,dy)||1e-9;if(d>=R)continue;
+      const nx=dx/d,ny=dy/d,vn=ship.vx*nx+ship.vy*ny;ship.x+=nx*(R-d);ship.y+=ny*(R-d);
+      if(vn<0){if(-vn*kd>25&&performance.now()-bump>400){bump=performance.now();beep(110,.12,'sine',.12)}
+        ship.vx-=1.25*vn*nx;ship.vy-=1.25*vn*ny}}
+  const run=Math.hypot(ship.x-ox,ship.y-oy)*kd;km+=run;food-=run}
+let bump=0;
+function ports(){let best=NOMBRE_KM;near=-1;
+  PUERTOS.forEach((p,i)=>{if(Math.abs(p.x-ship.x)>1.5||Math.abs(p.y-ship.y)>1.5)return;const d=kmTo(p);if(d<best){best=d;near=i}});
+  if(near>=0)seen.add(near);
+  if(away>=0&&kmTo(PUERTOS[away])>LLEGADA_KM*2)away=-1;
+  if(near>=0&&near!==away&&best<LLEGADA_KM)return arrive(near);
+  if(food<ALCANCE*.25&&!low){low=true;toast('Quedan pocas provisiones: busca un puerto');beep(330,.3)}
+  if(food<=0){tows++;const p=at;moor(p);phase='tow';beep(120,.5,'sawtooth',.08);
+    card(`<h2>Se acabaron las provisiones</h2><p>Otro barco te remolcó de vuelta a ${PUERTOS[p].n}, el último puerto donde recalaste. Desde ahí puedes intentar otra ruta.</p>
+<div class="row"><button class="go" id="b1">Continuar</button></div>`,{b1:()=>{fill();dock(true)}})}}
+
+function disc(x,y,r,c){g.fillStyle=c;g.beginPath();g.arc(x,y,r,0,7);g.fill()}
+function drawShip(){const s=Math.max(17,Math.min(26,W*.02));g.save();g.translate(W/2,H/2);g.rotate(ship.a);g.scale(s,s);
+  const hull=()=>{g.beginPath();g.moveTo(1.35,0);g.quadraticCurveTo(.7,.52,-.5,.5);g.quadraticCurveTo(-1.15,.42,-1.2,0);g.quadraticCurveTo(-1.15,-.42,-.5,-.5);g.quadraticCurveTo(.7,-.52,1.35,0)};
+  g.save();g.translate(-.05,.12);hull();g.fillStyle='#083f4355';g.fill();g.restore();
+  hull();g.fillStyle='#7a4321';g.fill();g.lineWidth=.1;g.strokeStyle='#3b1d0c';g.stroke();
+  g.fillStyle='#c98d50';g.beginPath();g.ellipse(-.15,0,.72,.3,0,0,7);g.fill();
+  // Vela cuadrada, inflada hacia la proa
+  g.beginPath();g.moveTo(.02,-.95);g.quadraticCurveTo(.62,0,.02,.95);g.lineTo(-.14,.95);g.quadraticCurveTo(.2,0,-.14,-.95);g.closePath();
+  g.fillStyle='#fff8e7';g.fill();g.lineWidth=.07;g.strokeStyle='#3b1d0c';g.stroke();
+  g.strokeStyle='#d5402b';g.lineWidth=.2;g.beginPath();g.moveTo(.13,-.42);g.quadraticCurveTo(.25,0,.13,.42);g.stroke();
+  g.restore()}
+function draw(){if(!W)return;const k=scale();
+  if(!back||Math.abs(view-VISTAS[zoom])<.5&&(back.k!==scale(VISTAS[zoom])||Math.abs(ship.x-back.x)*k>(back.w-W)/2-2||Math.abs(ship.y-back.y)*k>(back.h-H)/2-2))paint();
+  const z=k/back.k;g.fillStyle='#19a5a3';g.fillRect(0,0,W,H);
+  g.drawImage(bg,W/2+(back.x-ship.x)*k-back.w*z/2,H/2-(back.y-ship.y)*k-back.h*z/2,back.w*z,back.h*z);
+  const X=x=>W/2+(x-ship.x)*k,Y=y=>H/2-(y-ship.y)*k;
+  wake.forEach(w=>disc(X(w.x),Y(w.y),3+w.t*5,`rgba(255,255,255,${.45*(1-w.t/1.6)})`));
+  const r=Math.max(7,Math.min(11,W*.009));
+  PUERTOS.forEach((p,i)=>{const x=X(p.x),y=Y(p.y);if(x<-20||x>W+20||y<-20||y>H+20)return;
+    const shut=seen.has(i)&&closed.has(i);
+    disc(x,y,r+3,'#3b1d0c');disc(x,y,r,'#fff8e7');disc(x,y,r*.55,shut?'#8b8f8c':seen.has(i)?'#0a6e6c':'#d5402b');
+    if(shut){g.strokeStyle='#3b1d0c';g.lineWidth=3;g.beginPath();g.moveTo(x-r,y-r);g.lineTo(x+r,y+r);g.moveTo(x+r,y-r);g.lineTo(x-r,y+r);g.stroke()}});
+  drawShip();
+  if(near>=0){const p=PUERTOS[near],x=X(p.x),y=Y(p.y),t=p.n,s=closed.has(near)?'No se puede recalar':near===to?'Tu destino':'Se puede recalar';
+    g.textAlign='center';g.textBaseline='middle';g.font='700 20px Lexend,sans-serif';const a=g.measureText(t).width;g.font='400 14px Lexend,sans-serif';
+    const w=Math.max(a,g.measureText(s).width)+28,h=54,below=y>H/2-1,cx=Math.max(w/2+6,Math.min(W-w/2-6,x)),cy=y+(below?1:-1)*(h/2+r+26);
+    g.fillStyle='#fff8e7';g.strokeStyle='#3b1d0c';g.lineWidth=2;g.beginPath();g.roundRect(cx-w/2,cy-h/2,w,h,12);g.fill();g.stroke();
+    g.fillStyle='#0a2e31';g.fillText(s,cx,cy+13);g.font='700 20px Lexend,sans-serif';g.fillText(t,cx,cy-9)}
+  // Nivel: muestra la inclinación que lee el juego
+  const q=Math.max(22,W*.022),lx=q+14,ly=q+14;disc(lx,ly,q,'#083f4399');disc(lx,ly,q*.14,'#ffffff80');
+  disc(lx+tilt[0]/MAXT*q*.72,ly+tilt[1]/MAXT*q*.72,q*.24,'#ff5a3c');
+  // Escala en km
+  const u=[50,100,200,400].find(v=>v/view*W>70)||400,l=u/view*W*kmDeg(41)/kmDeg(ship.y);
+  g.strokeStyle=g.fillStyle='#083f43';g.lineWidth=3;g.beginPath();g.moveTo(W-20-l,H-28);g.lineTo(W-20-l,H-20);g.lineTo(W-20,H-20);g.lineTo(W-20,H-28);g.stroke();
+  g.font='600 14px Lexend,sans-serif';g.textAlign='center';g.textBaseline='alphabetic';g.fillText(u+' km',W-20-l/2,H-28)}
+
+let prev=0,foam=0;
+function frame(now){const dt=Math.min(.05,(now-prev)/1000||0);prev=now;tilt=readTilt();
+  view+=(VISTAS[zoom]-view)*(1-Math.exp(-12*dt));if(Math.abs(view-VISTAS[zoom])<.5)view=VISTAS[zoom];
+  if(phase==='play'){
+    if(pulse&&src!=='finger'&&now-last>3000)pause('El sensor de inclinación no responde','No es un problema de internet. Toca Continuar para retomar el viaje.');
+    else{const n=Math.max(1,Math.ceil(dt*240));for(let i=0;i<n;i++)step(dt/n);
+      const v=Math.hypot(ship.vx,ship.vy)*kmDeg(ship.y);
+      if(v>4){const t=Math.atan2(-ship.vy,ship.vx),d=Math.atan2(Math.sin(t-ship.a),Math.cos(t-ship.a));ship.a+=d*(1-Math.exp(-7*dt))}
+      if((foam+=dt)>.09&&v>12){foam=0;wake.push({x:ship.x,y:ship.y,t:0})}
+      hud();ports()}}
+  wake=wake.filter(w=>(w.t+=dt)<1.6);draw();requestAnimationFrame(frame)}
+
+/* Pantalla completa: el navegador solo la permite después de un toque. Desde el ícono de inicio ya viene sin barras. */
+const app=matchMedia('(display-mode: fullscreen)').matches&&!document.fullscreenElement;
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+async function fill(){
+  if(app||document.fullscreenElement)return;
+  try{await document.documentElement.requestFullscreen({navigationUI:'hide'});await screen.orientation.lock('landscape')}catch{}
+  await wait(150)}
+document.addEventListener('fullscreenchange',()=>{if(!document.fullscreenElement&&!app)
+  pause('En pausa','El juego se juega en pantalla completa. Toca Continuar para volver.')});
+
+/* Pantallas */
+let show;
+function card(html,acts){show=()=>card(html,acts);$('card').innerHTML=html;$('over').hidden=false;$('dock').hidden=true;
+  for(const[id,f]of Object.entries(acts))$(id).onclick=f}
+const route=()=>`Zarpas de <b>${PUERTOS[from].n}</b> y debes llegar a <b>${PUERTOS[to].n}</b>`;
+function start(){phase='start';card(`<h2>El navegante</h2>
+<p>Es la época de Julio César. ${route()}.</p>
+<p>Inclina la tablet y el barco navegará hacia el lado que baje. Con la tablet plana, se detiene.</p>
+<p>El destino está demasiado lejos para un solo tramo: las provisiones alcanzan para ${ALCANCE} km. Recala en otros puertos para renovarlas.</p>
+<p>El nombre de cada puerto aparece al acercarse. En algunos no se puede recalar.</p>
+<p>Para cambiar la velocidad, golpea dos veces la pantalla con dos dedos.</p>
+<div class="row"><button class="go" id="b1">Empezar</button><a href="../">Volver a los juegos</a></div>`,{b1:begin})}
+let starting=false;
+// Se escucha desde el principio y de nuevo tras el permiso, por si antes no llegaba nada
+function listen(){removeEventListener('deviceorientation',onOri);removeEventListener('devicemotion',onMot);addEventListener('deviceorientation',onOri);addEventListener('devicemotion',onMot)}
+async function begin(){if(starting)return;starting=true;
+  src=up?src:'none';
+  let ask;try{ask=window.DeviceMotionEvent?.requestPermission?.()}catch{}
+  const full=fill();
+  try{ac??=new AudioContext;ac.resume()}catch{}
+  awake();
+  try{await ask}catch{}
+  listen();
+  const t0=performance.now();while(!up&&performance.now()-t0<1500)await wait(30);
+  await Promise.race([full,wait(1500)]);
+  starting=false;
+  if(!up)return noSensor();
+  dock(true)}
+function noSensor(){phase='nosensor';card(`<h2>Aquí no llega la inclinación</h2>
+<p>Abre esta página en Chrome, en una tablet o un teléfono. Si ya estás ahí, revisa que los sensores de movimiento estén permitidos en Chrome: Configuración, Configuración de sitios, Sensores de movimiento.</p>
+<p>Mientras tanto puedes mover el barco arrastrando el dedo sobre el mapa, o con las flechas del teclado.</p>
+<div class="row"><button class="go" id="b1">Reintentar</button><button id="b2">Jugar con el dedo</button></div>`,{b1:begin,b2:async()=>{src='finger';await fill();dock(true)}})}
+function play(){angle0=scrAngle();ship.vx=ship.vy=0;$('over').hidden=$('dock').hidden=true;last=performance.now();phase='play'}
+async function resume(){await Promise.race([fill(),wait(1500)]);awake();play()}
+$('sail').onclick=resume;
+function pause(t,p){if(phase!=='play')return;phase='pause';card(`<h2>${t}</h2><p>${p}</p><div class="row"><button class="go" id="b1">Continuar</button><a href="../">Volver a los juegos</a></div>`,{b1:resume})}
+const many=(n,a,b)=>`${n} ${n===1?a:b}`;
+function finish(){phase='done';[523,659,784].forEach((f,i)=>setTimeout(()=>beep(f,.4),i*140));
+  card(`<h2>Llegaste a ${PUERTOS[to].n}</h2><p>Hoy: ${PUERTOS[to].hoy}.</p><p>Navegaste ${Math.round(km).toLocaleString('es-CL')} km, con ${many(stops,'recalada','recaladas')}${tows?` y ${many(tows,'remolque','remolques')}`:''}.</p>
+<div class="row"><button class="go" id="b1">Otro viaje desde aquí</button><a href="../">Volver a los juegos</a></div>`,{b1:()=>{fill();trip(to);dock(true);toast('Nuevo destino: '+PUERTOS[to].n)}})}
+
+/* Ajuste de velocidad: dos golpes con dos dedos */
+function settings(){if(phase==='settings'||starting)return;
+  const was=phase,again=show;phase='settings';
+  card(`<h2>Velocidad del barco</h2><div class="row" id="speed">${SPEEDS.map((n,i)=>`<button data-v="${i}" aria-pressed="${i===speed}">${n}</button>`).join('')}</div>
+<div class="row"><button class="go" id="b1">Listo</button></div>`,{b1:()=>{if(was==='play')return resume();phase=was;fill();
+    if(was==='dock'){$('over').hidden=true;$('dock').hidden=false}else again()}});
+  $('speed').onclick=e=>{const v=e.target.dataset?.v;if(v==null)return;speed=+v;try{localStorage.setItem(KEY,v)}catch{}
+    $('speed').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b===e.target))}}
+let tap=null,lastTap=-1e9;
+const opt={capture:true,passive:true};
+addEventListener('touchstart',e=>{
+  if(e.touches.length===1)tap={t:e.timeStamp,n:1,p:{}};
+  if(!tap)return;tap.n=Math.max(tap.n,e.touches.length);
+  for(const t of e.changedTouches)tap.p[t.identifier]=[t.clientX,t.clientY]},opt);
+addEventListener('touchmove',e=>{if(tap)for(const t of e.changedTouches){const p=tap.p[t.identifier];
+  if(p&&Math.hypot(t.clientX-p[0],t.clientY-p[1])>30)tap.n=9}},opt);
+addEventListener('touchcancel',()=>tap=null,opt);
+addEventListener('touchend',e=>{if(!tap||e.touches.length)return;
+  const ok=tap.n===2&&e.timeStamp-tap.t<350;tap=null;
+  if(!ok){lastTap=-1e9;return}
+  if(e.timeStamp-lastTap<600){lastTap=-1e9;settings()}else lastTap=e.timeStamp},opt);
+
+/* Dedo y teclado para mover el barco, solo como respaldo */
+let org;cv.onpointerdown=e=>{if(src!=='finger')return;org=[e.clientX,e.clientY];finger={x:0,y:0};cv.setPointerCapture(e.pointerId)};
+cv.onpointermove=e=>{if(!finger)return;const k=MAXT/(W*.15);let x=(e.clientX-org[0])*k,y=(e.clientY-org[1])*k;const m=Math.max(1,Math.hypot(x,y)/MAXT);finger={x:x/m,y:y/m}};
+cv.onpointerup=cv.onpointercancel=()=>finger=null;
+addEventListener('keydown',e=>{if(e.key.startsWith('Arrow')&&phase==='play'){keys[e.key]=1;e.preventDefault()}});
+addEventListener('keyup',e=>delete keys[e.key]);
+
+let lock;async function awake(){try{lock=await navigator.wakeLock?.request('screen')}catch{}}
+document.addEventListener('visibilitychange',()=>{if(document.hidden)pause('En pausa','El viaje te espera donde lo dejaste.');else if(lock)awake()});
+screen.orientation?.addEventListener?.('change',()=>{if(scrAngle()!==angle0)pause('La pantalla giró','Vuelve a ponerla en horizontal y toca Continuar.')});
+new ResizeObserver(size).observe(cv);
+listen();setZoom(2);trip();size();start();requestAnimationFrame(frame);
+</script></body></html>
